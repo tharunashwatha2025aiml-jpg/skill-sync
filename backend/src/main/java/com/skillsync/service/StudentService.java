@@ -12,11 +12,13 @@ import com.skillsync.repository.SessionRepository;
 import com.skillsync.repository.SkillRepository;
 import com.skillsync.repository.StudentRepository;
 import com.skillsync.repository.StudentSkillRepository;
+
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 public class StudentService {
@@ -54,6 +56,32 @@ public class StudentService {
         return studentRepository.searchByNameOrDept(query.trim());
     }
 
+    // Get all student profiles with their teaching skills
+    public List<StudentProfileDto> getAllStudentProfiles() {
+
+        return studentRepository.findAll()
+                .stream()
+                .map(student -> getProfile(student.getStudentId()))
+                .collect(Collectors.toList());
+    }
+
+    // Search student profiles with teaching skills
+    public List<StudentProfileDto> searchStudentProfiles(String query) {
+
+        List<Student> students;
+
+        if (query == null || query.trim().isEmpty()) {
+            students = studentRepository.findAll();
+        } else {
+            students = studentRepository.searchByNameOrDept(
+                    query.trim());
+        }
+
+        return students.stream()
+                .map(student -> getProfile(student.getStudentId()))
+                .collect(Collectors.toList());
+    }
+
     // Get complete student profile
     public StudentProfileDto getProfile(Integer studentId) {
 
@@ -76,16 +104,17 @@ public class StudentService {
         profile.setAccountStatus(student.getAccountStatus());
         profile.setCreditBalance(student.getCreditBalance());
 
-        // Teaching and learning skills
+        // Teaching skills
         profile.setTeachSkills(
                 studentSkillRepository.findByStudentIdAndType(
                         studentId, "TEACH"));
 
+        // Learning skills
         profile.setLearnSkills(
                 studentSkillRepository.findByStudentIdAndType(
                         studentId, "LEARN"));
 
-        // Weekly availability
+        // Availability
         profile.setAvailabilitySlots(
                 availabilityRepository.findByStudentId(studentId));
 
@@ -94,13 +123,20 @@ public class StudentService {
                 sessionRepository.countCompletedByStudentId(studentId));
 
         // Ratings and reviews
-        // Keep profile loading available if the feedback table is not configured.
         try {
+            Double rating =
+                    feedbackRepository.getAverageRatingForTeacher(
+                            studentId);
+
+            Integer reviews =
+                    feedbackRepository.getReviewCountForTeacher(
+                            studentId);
+
             profile.setAverageRating(
-                    feedbackRepository.getAverageRatingForTeacher(studentId));
+                    rating != null ? rating : 0.0);
 
             profile.setTotalReviews(
-                    feedbackRepository.getReviewCountForTeacher(studentId));
+                    reviews != null ? reviews : 0);
 
         } catch (DataAccessException e) {
             profile.setAverageRating(0.0);
@@ -110,8 +146,10 @@ public class StudentService {
         return profile;
     }
 
-    // Update basic profile information
-    public Student updateProfile(Integer studentId, Student studentData) {
+    // Update student profile
+    public Student updateProfile(
+            Integer studentId,
+            Student studentData) {
 
         Student existing = studentRepository.findById(studentId)
                 .orElseThrow(() ->
@@ -141,7 +179,7 @@ public class StudentService {
         return studentRepository.save(existing);
     }
 
-    // Add or update a teaching or learning skill
+    // Add or update teaching or learning skill
     @Transactional
     public StudentSkill addOrUpdateSkill(
             Integer studentId,
@@ -153,7 +191,8 @@ public class StudentService {
                                 "Student not found with ID: " + studentId));
 
         if (skillData.getSkillId() == null ||
-                skillRepository.findById(skillData.getSkillId()).isEmpty()) {
+                skillRepository.findById(
+                        skillData.getSkillId()).isEmpty()) {
 
             throw new ResourceNotFoundException("Skill not found");
         }
@@ -180,7 +219,7 @@ public class StudentService {
         return studentSkillRepository.addSkill(skillData);
     }
 
-    // Remove a teaching or learning skill
+    // Remove student skill
     @Transactional
     public void removeSkill(
             Integer studentId,
@@ -192,13 +231,18 @@ public class StudentService {
                         new ResourceNotFoundException(
                                 "Student not found with ID: " + studentId));
 
+        if (skillType == null) {
+            throw new IllegalArgumentException(
+                    "Skill type is required");
+        }
+
         studentSkillRepository.removeSkill(
                 studentId,
                 skillId,
                 skillType.trim().toUpperCase());
     }
 
-    // Replace a student's weekly availability
+    // Update weekly availability
     @Transactional
     public void updateAvailability(
             Integer studentId,

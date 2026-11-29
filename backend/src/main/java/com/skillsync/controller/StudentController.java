@@ -28,33 +28,31 @@ public class StudentController {
         this.matchingService = matchingService;
     }
 
-    // Get all students
+    // Get all students with their skills and profiles
     @GetMapping
-    public ResponseEntity<List<Student>> getAllStudents() {
+    public ResponseEntity<List<StudentProfileDto>> getAllStudents() {
 
         return ResponseEntity.ok(
-                studentService.searchStudents(null)
-        );
+                studentService.getAllStudentProfiles());
     }
 
-    // Search students by name or department
+    // Search students
     @GetMapping("/search")
-    public ResponseEntity<List<Student>> searchStudents(
-            @RequestParam(value = "q", required = false) String query) {
+    public ResponseEntity<List<StudentProfileDto>> searchStudents(
+            @RequestParam(value = "q", required = false)
+            String query) {
 
         return ResponseEntity.ok(
-                studentService.searchStudents(query)
-        );
+                studentService.searchStudentProfiles(query));
     }
 
-    // Get student profile
+    // Get individual student profile
     @GetMapping("/{id}")
     public ResponseEntity<StudentProfileDto> getStudentProfile(
             @PathVariable("id") Integer id) {
 
         return ResponseEntity.ok(
-                studentService.getProfile(id)
-        );
+                studentService.getProfile(id));
     }
 
     // Update student profile
@@ -64,22 +62,20 @@ public class StudentController {
             @RequestBody Student studentData) {
 
         return ResponseEntity.ok(
-                studentService.updateProfile(id, studentData)
-        );
+                studentService.updateProfile(id, studentData));
     }
 
-    // Add or update a student skill
+    // Add or update student skill
     @PostMapping("/{id}/skills")
     public ResponseEntity<StudentSkill> addSkill(
             @PathVariable("id") Integer id,
             @RequestBody StudentSkill skillData) {
 
         return ResponseEntity.ok(
-                studentService.addOrUpdateSkill(id, skillData)
-        );
+                studentService.addOrUpdateSkill(id, skillData));
     }
 
-    // Remove a student skill
+    // Remove student skill
     @DeleteMapping("/{id}/skills/{skillId}")
     public ResponseEntity<Void> removeSkill(
             @PathVariable("id") Integer id,
@@ -91,7 +87,7 @@ public class StudentController {
         return ResponseEntity.noContent().build();
     }
 
-    // Update student availability
+    // Update availability
     @PutMapping("/{id}/availability")
     public ResponseEntity<Void> updateAvailability(
             @PathVariable("id") Integer id,
@@ -102,13 +98,12 @@ public class StudentController {
         return ResponseEntity.ok().build();
     }
 
-    // Get recommended tutors for a learner
+    // Get recommended tutors
     @GetMapping("/{id}/matches")
     public ResponseEntity<List<MatchingService.RecommendationResult>> getMatches(
             @PathVariable("id") Integer id) {
 
         return ResponseEntity.ok(
-                matchingService.findMatchesForLearner(id)
-        );
+                matchingService.findMatchesForLearner(id));
     }
 }

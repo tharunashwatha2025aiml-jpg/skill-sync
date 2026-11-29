@@ -67,6 +67,9 @@ const App = {
 
     // API Client
     async fetchApi(endpoint, options = {}) {
+        const method = (options.method || 'GET').toUpperCase();
+        const isSessionEndpoint = endpoint.startsWith('/sessions/');
+
         let res;
 
         try {
@@ -80,7 +83,18 @@ const App = {
                     ...options.headers
                 }
             });
+
         } catch (err) {
+            console.error('API connection error:', err);
+
+            // Never pretend a session request succeeded.
+            // Session data must come from the real backend.
+            if (isSessionEndpoint || method !== 'GET') {
+                throw new Error(
+                    'Cannot connect to the SkillSync backend. Your request was not saved. Please try again.'
+                );
+            }
+
             if (endpoint.startsWith('/auth/')) {
                 throw new Error(
                     'Cannot connect to SkillSync backend. Please check the Railway server and CORS configuration.'
@@ -102,39 +116,47 @@ const App = {
             return null;
         }
 
-        if (endpoint.startsWith('/auth/')) {
-            let errorMsg = 'Authentication request failed.';
+        // Read the backend error response.
+        let errorMsg = `Request failed with status ${res.status}.`;
 
-            try {
-                const contentType = res.headers.get('content-type');
+        try {
+            const contentType = res.headers.get('content-type');
 
-                if (contentType && contentType.includes('application/json')) {
-                    const errData = await res.json();
-                    errorMsg = errData.message || errData.error || errorMsg;
-                } else {
-                    const text = await res.text();
+            if (contentType && contentType.includes('application/json')) {
+                const errData = await res.json();
+                errorMsg = errData.message || errData.error || errorMsg;
+            } else {
+                const text = await res.text();
 
-                    if (text && !text.includes('<!DOCTYPE')) {
-                        errorMsg = text;
-                    } else if (text.includes('<!DOCTYPE')) {
-                        errorMsg = 'The backend API endpoint was not found.';
-                    }
+                if (text && !text.includes('<!DOCTYPE')) {
+                    errorMsg = text;
                 }
-            } catch (e) {
-                console.error('Could not read authentication error:', e);
             }
+        } catch (e) {
+            console.error('Could not read API error:', e);
+        }
 
+        // Never use demo data for session requests or mutations.
+        if (isSessionEndpoint || method !== 'GET') {
             throw new Error(errorMsg);
         }
 
+        if (endpoint.startsWith('/auth/')) {
+            throw new Error(errorMsg);
+        }
+
+        // Fallback is retained for non-session GET requests.
         return this.getFallbackData(endpoint, options);
     },
 
     getFallbackData(endpoint, options = {}) {
-        const method = options.method || 'GET';
+        const method = (options.method || 'GET').toUpperCase();
         const data = window.SKILLSYNC_DATA;
 
         if (!data) return {};
+
+        const queryString = endpoint.split('?')[1] || '';
+        const params = new URLSearchParams(queryString);
 
         if (endpoint.startsWith('/skills/categories')) {
             return [
@@ -147,7 +169,9 @@ const App = {
             ];
         }
 
-        if (endpoint.startsWith('/skills')) return data.skills || [];
+        if (endpoint.startsWith('/skills')) {
+            return data.skills || [];
+        }
 
         if (endpoint.startsWith('/students/search') || endpoint === '/students') {
             return data.students || [];
@@ -182,46 +206,55 @@ const App = {
             ) || null;
         }
 
+        // Correct fallback filtering for incoming requests.
         if (endpoint.startsWith('/sessions/incoming')) {
-            return (data.sessions || []).filter(s => s.status === 'PENDING');
+            const teacherId = parseInt(params.get('teacherId'));
+
+            return (data.sessions || []).filter(s =>
+                s.status === 'PENDING' &&
+                Number(s.teacherId) === teacherId
+            );
         }
 
-        if (endpoint.startsWith('/sessions/outgoing')) return [];
+        // Correct fallback filtering for outgoing requests.
+        if (endpoint.startsWith('/sessions/outgoing')) {
+            const learnerId = parseInt(params.get('learnerId'));
+
+            return (data.sessions || []).filter(s =>
+                s.status === 'PENDING' &&
+                Number(s.learnerId) === learnerId
+            );
+        }
 
         if (endpoint.startsWith('/sessions/upcoming')) {
-            return (data.sessions || []).filter(s => s.status === 'ACCEPTED');
+            const studentId = parseInt(params.get('studentId'));
+
+            return (data.sessions || []).filter(s =>
+                s.status === 'ACCEPTED' &&
+                (
+                    Number(s.learnerId) === studentId ||
+                    Number(s.teacherId) === studentId
+                )
+            );
         }
 
         if (endpoint.startsWith('/sessions/completed')) {
-            return (data.sessions || []).filter(s => s.status === 'COMPLETED');
+            const studentId = parseInt(params.get('studentId'));
+
+            return (data.sessions || []).filter(s =>
+                s.status === 'COMPLETED' &&
+                (
+                    Number(s.learnerId) === studentId ||
+                    Number(s.teacherId) === studentId
+                )
+            );
         }
 
+        // Session POST requests must always go to the real backend.
         if (endpoint.startsWith('/sessions/request') && method === 'POST') {
-            const req = JSON.parse(options.body);
-            const teacher = (data.students || []).find(
-                s => s.studentId === req.teacherId
-            ) || null;
-
-            const currentUser = Auth.getCurrentUser();
-
-            const newSession = {
-                sessionId: (data.sessions || []).length + 10,
-                learnerId: currentUser ? currentUser.studentId : 1,
-                teacherId: req.teacherId,
-                skillId: req.skillId,
-                learnerName: currentUser ? currentUser.fullName : 'Student',
-                teacherName: teacher ? teacher.fullName : 'Peer Teacher',
-                skillName: 'Requested Skill',
-                sessionDate: req.sessionDate,
-                startTime: req.startTime,
-                durationMinutes: req.durationMinutes || 60,
-                format: req.format || 'ONLINE',
-                learningObjective: req.learningObjective,
-                status: 'PENDING'
-            };
-
-            data.sessions.push(newSession);
-            return newSession;
+            throw new Error(
+                'Session requests require a working backend connection.'
+            );
         }
 
         if (endpoint.startsWith('/feedback/student/')) {
@@ -487,92 +520,126 @@ const App = {
 
         const user = Auth.getCurrentUser();
 
-        if (user.studentId === teacherId) {
+        if (Number(user.studentId) === Number(teacherId)) {
             Components.showToast('You cannot request a session with yourself.', 'error');
             return;
         }
 
-        const teacher = await this.getStudentProfile(teacherId);
+        try {
+            const teacher = await this.getStudentProfile(teacherId);
 
-        if (!teacher) {
-            Components.showToast('Student profile could not be loaded.', 'error');
-            return;
+            if (!teacher) {
+                Components.showToast('Student profile could not be loaded.', 'error');
+                return;
+            }
+
+            const teachSkills = teacher.teachSkills || [];
+
+            if (teachSkills.length === 0) {
+                Components.showToast('This student has no teaching skills available.', 'error');
+                return;
+            }
+
+            Components.openModal(
+                `Request Session with ${teacher.fullName}`,
+                `
+                    <form id="session-request-form" class="space-y-4">
+                        <div class="form-group">
+                            <label class="form-label">Select Skill to Learn</label>
+                            <select id="request-skill" class="form-select" required>
+                                ${teachSkills.map(s => `<option value="${s.skillId}">${s.skillName} (${s.proficiencyLevel})</option>`).join('')}
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="form-group">
+                                <label class="form-label">Session Date</label>
+                                <input type="date" id="request-date" value="${new Date(Date.now() + 86400000).toISOString().split('T')[0]}" class="form-input" required>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">Start Time</label>
+                                <input type="time" id="request-time" value="14:00" class="form-input" required>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="form-group">
+                                <label class="form-label">Duration (Minutes)</label>
+                                <select id="request-duration" class="form-select">
+                                    <option value="45">45 Minutes</option>
+                                    <option value="60" selected>60 Minutes (1 Hour)</option>
+                                    <option value="90">90 Minutes</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">Preferred Format</label>
+                                <select id="request-format" class="form-select">
+                                    <option value="ONLINE">Online Video Call</option>
+                                    <option value="IN_PERSON">In-Person (Campus Library)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="form-label">Learning Objective / Message to Teacher</label>
+                            <textarea id="request-objective" rows="3" class="form-textarea" placeholder="Describe what specific topic or assignment you need help with..." required></textarea>
+                        </div>
+                    </form>
+                `,
+                `
+                    <button onclick="Components.closeModal()" class="btn btn-secondary btn-sm">Cancel</button>
+                    <button onclick="App.submitSessionRequest(${teacherId})" class="btn btn-primary btn-sm">Send Request</button>
+                `
+            );
+
+        } catch (error) {
+            console.error('Could not open session request form:', error);
+            Components.showToast(error.message || 'Could not load teacher profile.', 'error');
         }
-
-        const teachSkills = teacher.teachSkills || [];
-
-        Components.openModal(
-            `Request Session with ${teacher.fullName}`,
-            `
-                <form id="session-request-form" class="space-y-4">
-                    <div class="form-group">
-                        <label class="form-label">Select Skill to Learn</label>
-                        <select id="request-skill" class="form-select">
-                            ${teachSkills.map(s => `<option value="${s.skillId}">${s.skillName} (${s.proficiencyLevel})</option>`).join('')}
-                        </select>
-                    </div>
-
-                    <div class="grid grid-cols-2 gap-3">
-                        <div class="form-group">
-                            <label class="form-label">Session Date</label>
-                            <input type="date" id="request-date" value="${new Date(Date.now() + 86400000).toISOString().split('T')[0]}" class="form-input" required>
-                        </div>
-
-                        <div class="form-group">
-                            <label class="form-label">Start Time</label>
-                            <input type="time" id="request-time" value="14:00" class="form-input" required>
-                        </div>
-                    </div>
-
-                    <div class="grid grid-cols-2 gap-3">
-                        <div class="form-group">
-                            <label class="form-label">Duration (Minutes)</label>
-                            <select id="request-duration" class="form-select">
-                                <option value="45">45 Minutes</option>
-                                <option value="60" selected>60 Minutes (1 Hour)</option>
-                                <option value="90">90 Minutes</option>
-                            </select>
-                        </div>
-
-                        <div class="form-group">
-                            <label class="form-label">Preferred Format</label>
-                            <select id="request-format" class="form-select">
-                                <option value="ONLINE">Online Video Call</option>
-                                <option value="IN_PERSON">In-Person (Campus Library)</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="form-group">
-                        <label class="form-label">Learning Objective / Message to Teacher</label>
-                        <textarea id="request-objective" rows="3" class="form-textarea" placeholder="Describe what specific topic or assignment you need help with..." required></textarea>
-                    </div>
-                </form>
-            `,
-            `
-                <button onclick="Components.closeModal()" class="btn btn-secondary btn-sm">Cancel</button>
-                <button onclick="App.submitSessionRequest(${teacherId})" class="btn btn-primary btn-sm">Send Request</button>
-            `
-        );
     },
 
     async submitSessionRequest(teacherId) {
         const user = Auth.getCurrentUser();
 
-        const skillId = parseInt(document.getElementById('request-skill').value);
-        const sessionDate = document.getElementById('request-date').value;
-        const startTime = document.getElementById('request-time').value;
-        const durationMinutes = parseInt(document.getElementById('request-duration').value);
-        const format = document.getElementById('request-format').value;
-        const learningObjective = document.getElementById('request-objective').value;
+        if (!user || !user.studentId) {
+            Components.showToast('Please log in before requesting a session.', 'error');
+            return;
+        }
 
-        if (!learningObjective.trim()) {
-            Components.showToast('Please state your learning objective.', 'error');
+        if (Number(user.studentId) === Number(teacherId)) {
+            Components.showToast('You cannot request a session with yourself.', 'error');
+            return;
+        }
+
+        const skillElement = document.getElementById('request-skill');
+        const dateElement = document.getElementById('request-date');
+        const timeElement = document.getElementById('request-time');
+        const durationElement = document.getElementById('request-duration');
+        const formatElement = document.getElementById('request-format');
+        const objectiveElement = document.getElementById('request-objective');
+
+        if (!skillElement || !dateElement || !timeElement ||
+            !durationElement || !formatElement || !objectiveElement) {
+            Components.showToast('Session request form is incomplete.', 'error');
+            return;
+        }
+
+        const skillId = parseInt(skillElement.value);
+        const sessionDate = dateElement.value;
+        const startTime = timeElement.value;
+        const durationMinutes = parseInt(durationElement.value);
+        const format = formatElement.value;
+        const learningObjective = objectiveElement.value.trim();
+
+        if (!skillId || !sessionDate || !startTime || !learningObjective) {
+            Components.showToast('Please complete all session request fields.', 'error');
             return;
         }
 
         const payload = {
-            teacherId,
+            teacherId: Number(teacherId),
             skillId,
             sessionDate,
             startTime,
@@ -581,14 +648,32 @@ const App = {
             learningObjective
         };
 
-        await this.fetchApi(`/sessions/request?learnerId=${user.studentId}`, {
-            method: 'POST',
-            body: JSON.stringify(payload)
-        });
+        try {
+            // Send the logged-in student's ID as learnerId.
+            // Send the selected teacher's ID in the request body.
+            const result = await this.fetchApi(
+                `/sessions/request?learnerId=${user.studentId}`,
+                {
+                    method: 'POST',
+                    body: JSON.stringify(payload)
+                }
+            );
 
-        Components.closeModal();
-        Components.showToast('Session request sent to teacher!', 'success');
-        window.location.hash = '#sessions';
+            if (!result || !result.sessionId) {
+                throw new Error('The backend did not confirm that the session request was saved.');
+            }
+
+            Components.closeModal();
+            Components.showToast('Session request sent successfully!', 'success');
+            window.location.hash = '#sessions';
+
+        } catch (error) {
+            console.error('Session request failed:', error);
+            Components.showToast(
+                error.message || 'Could not send session request. Please try again.',
+                'error'
+            );
+        }
     },
 
     // Delegated API Calls

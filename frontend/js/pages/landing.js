@@ -1,10 +1,11 @@
+
 /* ====================================================================
    SkillSync — Public Landing Page Module
    ==================================================================== */
 
 const LandingPage = {
     async render() {
-        const stats = await App.getPlatformStats();
+        const stats = (await App.getPlatformStats()) || {};
         const featuredStudents = window.SKILLSYNC_DATA.students || [];
 
         return `
@@ -18,9 +19,11 @@ const LandingPage = {
                             <div class="inline-flex items-center gap-2 bg-indigo-500/10 border border-indigo-400/20 rounded-full px-3.5 py-1 text-xs font-bold text-cyan-300">
                                 <i class="fa-solid fa-sparkles"></i> College Peer-to-Peer Education
                             </div>
+
                             <h1 class="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-tight">
                                 Your Skills Can Take Someone <span class="bg-gradient-to-r from-cyan-400 via-indigo-300 to-violet-400 bg-clip-text text-transparent">Further.</span>
                             </h1>
+
                             <p class="text-slate-300 text-lg sm:text-xl font-normal leading-relaxed max-w-2xl">
                                 Discover talented peers, share what you know, and learn the skills you've always wanted to master right within your campus community.
                             </p>
@@ -29,6 +32,7 @@ const LandingPage = {
                                 <a href="#explore" class="btn btn-primary btn-lg shadow-lg shadow-indigo-600/30">
                                     <i class="fa-solid fa-magnifying-glass"></i> Find Your Learning Partner
                                 </a>
+
                                 <a href="#register" class="btn btn-secondary btn-lg bg-slate-800/80 text-white border-slate-700 hover:bg-slate-800">
                                     <i class="fa-solid fa-chalkboard-user"></i> Start Teaching
                                 </a>
@@ -40,10 +44,12 @@ const LandingPage = {
                                     <span class="block text-2xl sm:text-3xl font-extrabold text-cyan-400">${stats.totalStudents || 6}</span>
                                     <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider">Active Students</span>
                                 </div>
+
                                 <div>
                                     <span class="block text-2xl sm:text-3xl font-extrabold text-indigo-300">${stats.totalSkills || 12}</span>
                                     <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider">Skills Offered</span>
                                 </div>
+
                                 <div>
                                     <span class="block text-2xl sm:text-3xl font-extrabold text-violet-400">${stats.totalSessions || 5}+</span>
                                     <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider">Sessions Held</span>

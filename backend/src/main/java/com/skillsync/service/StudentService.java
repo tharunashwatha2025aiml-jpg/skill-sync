@@ -1,100 +1,251 @@
-package com.skillsync.service;
 
-import com.skillsync.dto.StudentProfileDto;
-import com.skillsync.exception.ResourceNotFoundException;
-import com.skillsync.model.Availability;
+package com.skillsync.repository;
+
 import com.skillsync.model.Student;
-import com.skillsync.model.StudentSkill;
-import com.skillsync.repository.AvailabilityRepository;
-import com.skillsync.repository.FeedbackRepository;
-import com.skillsync.repository.SessionRepository;
-import com.skillsync.repository.StudentRepository;
-import com.skillsync.repository.StudentSkillRepository;
-import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.stereotype.Repository;
 
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.sql.Timestamp;
 import java.util.List;
+import java.util.Optional;
 
-@Service
-public class StudentService {
+@Repository
+public class StudentRepository {
 
-    private final StudentRepository studentRepository;
-    private final StudentSkillRepository studentSkillRepository;
-    private final AvailabilityRepository availabilityRepository;
-    private final FeedbackRepository feedbackRepository;
-    private final SessionRepository sessionRepository;
+    private final JdbcTemplate jdbcTemplate;
 
-    public StudentService(StudentRepository studentRepository,
-                          StudentSkillRepository studentSkillRepository,
-                          AvailabilityRepository availabilityRepository,
-                          FeedbackRepository feedbackRepository,
-                          SessionRepository sessionRepository) {
-        this.studentRepository = studentRepository;
-        this.studentSkillRepository = studentSkillRepository;
-        this.availabilityRepository = availabilityRepository;
-        this.feedbackRepository = feedbackRepository;
-        this.sessionRepository = sessionRepository;
+    public StudentRepository(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
     }
 
-    public StudentProfileDto getProfile(Integer studentId) {
-        Student student = studentRepository.findById(studentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found with ID: " + studentId));
+    // Maps database records to Student objects
+    private final RowMapper<Student> studentRowMapper = (rs, rowNum) -> {
+        Student s = new Student();
 
-        StudentProfileDto dto = new StudentProfileDto();
-        dto.setStudentId(student.getStudentId());
-        dto.setFullName(student.getFullName());
-        dto.setEmail(student.getEmail());
-        dto.setRegistrationNumber(student.getRegistrationNumber());
-        dto.setDepartment(student.getDepartment());
-        dto.setAcademicYear(student.getAcademicYear());
-        dto.setBio(student.getBio());
-        dto.setAvatarUrl(student.getAvatarUrl());
-        dto.setRole(student.getRole());
-        dto.setAccountStatus(student.getAccountStatus());
-        dto.setCreditBalance(student.getCreditBalance());
+        s.setStudentId(rs.getInt("student_id"));
+        s.setFullName(rs.getString("full_name"));
+        s.setEmail(rs.getString("email"));
+        s.setRegistrationNumber(rs.getString("registration_number"));
+        s.setDepartment(rs.getString("department"));
+        s.setAcademicYear(rs.getString("academic_year"));
+        s.setBio(rs.getString("bio"));
+        s.setAvatarUrl(rs.getString("avatar_url"));
+        s.setPasswordHash(rs.getString("password_hash"));
+        s.setRole(rs.getString("role"));
+        s.setAccountStatus(rs.getString("account_status"));
+        s.setCreditBalance(rs.getInt("credit_balance"));
 
-        dto.setTeachSkills(studentSkillRepository.findByStudentIdAndType(studentId, "TEACH"));
-        dto.setLearnSkills(studentSkillRepository.findByStudentIdAndType(studentId, "LEARN"));
-        dto.setAvailabilitySlots(availabilityRepository.findByStudentId(studentId));
-
-        dto.setAverageRating(feedbackRepository.getAverageRatingForTeacher(studentId));
-        dto.setTotalReviews(feedbackRepository.getReviewCountForTeacher(studentId));
-        dto.setCompletedSessionsCount(sessionRepository.countCompletedByStudentId(studentId));
-
-        return dto;
-    }
-
-    public Student updateProfile(Integer studentId, Student updatedData) {
-        Student existing = studentRepository.findById(studentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found with ID: " + studentId));
-
-        existing.setFullName(updatedData.getFullName());
-        existing.setDepartment(updatedData.getDepartment());
-        existing.setAcademicYear(updatedData.getAcademicYear());
-        existing.setBio(updatedData.getBio());
-        if (updatedData.getAvatarUrl() != null && !updatedData.getAvatarUrl().isBlank()) {
-            existing.setAvatarUrl(updatedData.getAvatarUrl());
+        Timestamp ca = rs.getTimestamp("created_at");
+        if (ca != null) {
+            s.setCreatedAt(ca.toLocalDateTime());
         }
 
-        return studentRepository.save(existing);
-    }
-
-    public StudentSkill addOrUpdateSkill(Integer studentId, StudentSkill skillData) {
-        skillData.setStudentId(studentId);
-        return studentSkillRepository.addSkill(skillData);
-    }
-
-    public void removeSkill(Integer studentId, Integer skillId, String skillType) {
-        studentSkillRepository.removeSkill(studentId, skillId, skillType);
-    }
-
-    public void updateAvailability(Integer studentId, List<Availability> slots) {
-        availabilityRepository.replaceStudentAvailability(studentId, slots);
-    }
-
-    public List<Student> searchStudents(String query) {
-        if (query == null || query.trim().isEmpty()) {
-            return studentRepository.findAll();
+        Timestamp ua = rs.getTimestamp("updated_at");
+        if (ua != null) {
+            s.setUpdatedAt(ua.toLocalDateTime());
         }
-        return studentRepository.searchByNameOrDept(query.trim());
+
+        return s;
+    };
+
+    // Find student by ID
+    public Optional<Student> findById(Integer id) {
+        String sql = "SELECT * FROM students WHERE student_id = ?";
+
+        List<Student> results = jdbcTemplate.query(
+            sql,
+            studentRowMapper,
+            id
+        );
+
+        return results.stream().findFirst();
+    }
+
+    // Find student by email
+    public Optional<Student> findByEmail(String email) {
+        String sql = "SELECT * FROM students WHERE email = ?";
+
+        List<Student> results = jdbcTemplate.query(
+            sql,
+            studentRowMapper,
+            email
+        );
+
+        return results.stream().findFirst();
+    }
+
+    // Find student by registration number
+    public Optional<Student> findByRegistrationNumber(String regNo) {
+        String sql = "SELECT * FROM students WHERE registration_number = ?";
+
+        List<Student> results = jdbcTemplate.query(
+            sql,
+            studentRowMapper,
+            regNo
+        );
+
+        return results.stream().findFirst();
+    }
+
+    // Save a new student or update an existing student
+    public Student save(Student student) {
+
+        // INSERT: New student
+        if (student.getStudentId() == null) {
+
+            String sql = """
+                INSERT INTO students (
+                    full_name,
+                    email,
+                    registration_number,
+                    department,
+                    academic_year,
+                    bio,
+                    avatar_url,
+                    password_hash,
+                    role,
+                    account_status,
+                    credit_balance
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """;
+
+            KeyHolder keyHolder = new GeneratedKeyHolder();
+
+            jdbcTemplate.update(connection -> {
+
+                PreparedStatement ps = connection.prepareStatement(
+                    sql,
+                    Statement.RETURN_GENERATED_KEYS
+                );
+
+                ps.setString(1, student.getFullName());
+                ps.setString(2, student.getEmail());
+                ps.setString(3, student.getRegistrationNumber());
+                ps.setString(4, student.getDepartment());
+                ps.setString(5, student.getAcademicYear());
+                ps.setString(6, student.getBio());
+
+                ps.setString(
+                    7,
+                    student.getAvatarUrl() != null
+                        ? student.getAvatarUrl()
+                        : "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
+                );
+
+                ps.setString(8, student.getPasswordHash());
+
+                ps.setString(
+                    9,
+                    student.getRole() != null
+                        ? student.getRole()
+                        : "STUDENT"
+                );
+
+                ps.setString(
+                    10,
+                    student.getAccountStatus() != null
+                        ? student.getAccountStatus()
+                        : "ACTIVE"
+                );
+
+                ps.setInt(
+                    11,
+                    student.getCreditBalance() != null
+                        ? student.getCreditBalance()
+                        : 5
+                );
+
+                return ps;
+
+            }, keyHolder);
+
+            if (keyHolder.getKey() != null) {
+                student.setStudentId(keyHolder.getKey().intValue());
+            }
+
+            return findById(student.getStudentId()).orElse(student);
+        }
+
+        // UPDATE: Existing student
+        else {
+
+            String sql = """
+                UPDATE students
+                SET
+                    full_name = COALESCE(?, full_name),
+                    department = COALESCE(?, department),
+                    academic_year = COALESCE(?, academic_year),
+                    bio = COALESCE(?, bio),
+                    avatar_url = COALESCE(?, avatar_url),
+                    account_status = COALESCE(?, account_status),
+                    credit_balance = COALESCE(?, credit_balance)
+                WHERE student_id = ?
+                """;
+
+            jdbcTemplate.update(
+                sql,
+                student.getFullName(),
+                student.getDepartment(),
+                student.getAcademicYear(),
+                student.getBio(),
+                student.getAvatarUrl(),
+                student.getAccountStatus(),
+                student.getCreditBalance(),
+                student.getStudentId()
+            );
+
+            return findById(student.getStudentId()).orElse(student);
+        }
+    }
+
+    // Update password
+    public void updatePassword(Integer studentId, String passwordHash) {
+
+        String sql = """
+            UPDATE students
+            SET password_hash = ?
+            WHERE student_id = ?
+            """;
+
+        jdbcTemplate.update(sql, passwordHash, studentId);
+    }
+
+    // Get all students
+    public List<Student> findAll() {
+
+        String sql = """
+            SELECT *
+            FROM students
+            ORDER BY student_id DESC
+            """;
+
+        return jdbcTemplate.query(sql, studentRowMapper);
+    }
+
+    // Search students by name or department
+    public List<Student> searchByNameOrDept(String query) {
+
+        String sql = """
+            SELECT *
+            FROM students
+            WHERE LOWER(full_name) LIKE ?
+               OR LOWER(department) LIKE ?
+            ORDER BY full_name ASC
+            """;
+
+        String pattern = "%" + query.toLowerCase() + "%";
+
+        return jdbcTemplate.query(
+            sql,
+            studentRowMapper,
+            pattern,
+            pattern
+        );
     }
 }

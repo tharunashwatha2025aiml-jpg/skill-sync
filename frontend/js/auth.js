@@ -15,9 +15,13 @@ const Auth = {
 
     setCurrentUser(user) {
         if (user) {
-            localStorage.setItem('skillsync_user', JSON.stringify(user));
+            const safeUser = { ...user };
+            delete safeUser.password;
+            delete safeUser.passwordHash;
+            localStorage.setItem('skillsync_user', JSON.stringify(safeUser));
         } else {
             localStorage.removeItem('skillsync_user');
+            localStorage.removeItem('skillsync_token');
         }
         this.updateNavUI();
     },
@@ -33,6 +37,7 @@ const Auth = {
 
     logout() {
         localStorage.removeItem('skillsync_user');
+        localStorage.removeItem('skillsync_token');
         Components.showToast('Successfully logged out.', 'success');
         this.updateNavUI();
         window.location.hash = '#home';

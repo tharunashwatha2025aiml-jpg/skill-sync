@@ -5,10 +5,34 @@
 const ProfilePage = {
     async render(params = {}) {
         const currentUser = Auth.getCurrentUser();
-        const profileId = params.id ? parseInt(params.id) : (currentUser ? currentUser.studentId : 1);
+        const profileId = params.id ? parseInt(params.id) : (currentUser ? currentUser.studentId : null);
 
-        const profile = await App.getStudentProfile(profileId);
-        const feedbackList = await App.getTeacherFeedback(profileId);
+        if (!profileId) {
+            window.location.hash = '#explore';
+            return '';
+        }
+
+        let profile = await App.getStudentProfile(profileId);
+        if (!profile && currentUser && currentUser.studentId === profileId) {
+            profile = currentUser;
+        }
+
+        if (!profile) {
+            return `
+                <div class="py-12 bg-slate-50 min-h-screen flex items-center justify-center">
+                    <div class="card p-8 text-center max-w-md mx-auto space-y-4">
+                        <div class="w-16 h-16 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto text-2xl">
+                            <i class="fa-solid fa-user-slash"></i>
+                        </div>
+                        <h2 class="text-2xl font-bold text-slate-900">Student Profile Not Found</h2>
+                        <p class="text-sm text-slate-500">The student account you are looking for does not exist or has been removed.</p>
+                        <a href="#explore" class="btn btn-primary inline-flex">Explore Peers</a>
+                    </div>
+                </div>
+            `;
+        }
+
+        const feedbackList = (await App.getTeacherFeedback(profileId)) || [];
         const isSelf = currentUser && currentUser.studentId === profileId;
 
         const teachSkills = profile.teachSkills || [];

@@ -18,10 +18,15 @@ CREATE TABLE students (
     student_id INT AUTO_INCREMENT PRIMARY KEY,
     full_name VARCHAR(100) NOT NULL,
     email VARCHAR(150) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
+    registration_number VARCHAR(50) NOT NULL UNIQUE,
     department VARCHAR(100) NOT NULL,
     academic_year VARCHAR(30) NOT NULL,
     bio VARCHAR(500),
+    avatar_url VARCHAR(255),
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'STUDENT',
+    account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    credit_balance INT NOT NULL DEFAULT 5,
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -93,4 +98,16 @@ CREATE TABLE reviews (
     CONSTRAINT chk_no_self_review CHECK (reviewer_id <> reviewed_student_id),
     INDEX idx_reviews_reviewed_student (reviewed_student_id),
     INDEX idx_reviews_session (session_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 6. Availability Slots Table
+CREATE TABLE IF NOT EXISTS availability (
+    availability_id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id      INT          NOT NULL,
+    day_of_week     VARCHAR(15)  NOT NULL,
+    start_time      TIME         NOT NULL,
+    end_time        TIME         NOT NULL,
+    timezone        VARCHAR(20)  NOT NULL DEFAULT 'IST',
+    CONSTRAINT fk_availability_student FOREIGN KEY (student_id) REFERENCES students (student_id) ON DELETE CASCADE,
+    INDEX idx_availability_student (student_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

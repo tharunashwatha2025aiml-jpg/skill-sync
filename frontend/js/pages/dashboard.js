@@ -7,10 +7,20 @@ const DashboardPage = {
         if (!Auth.requireAuth()) return '';
 
         const user = Auth.getCurrentUser();
-        const profile = await App.getStudentProfile(user.studentId);
-        const matches = await App.getMatchesForStudent(user.studentId);
-        const upcomingSessions = await App.getUpcomingSessions(user.studentId);
-        const incomingRequests = await App.getIncomingRequests(user.studentId);
+        if (!user) {
+            window.location.hash = '#login';
+            return '';
+        }
+
+        const profileData = await App.getStudentProfile(user.studentId);
+        // Ensure profile always reflects the authenticated user's actual account
+        const profile = (profileData && profileData.studentId === user.studentId)
+            ? { ...user, ...profileData }
+            : user;
+
+        const matches = (await App.getMatchesForStudent(user.studentId)) || [];
+        const upcomingSessions = (await App.getUpcomingSessions(user.studentId)) || [];
+        const incomingRequests = (await App.getIncomingRequests(user.studentId)) || [];
 
         const teachSkills = profile.teachSkills || [];
         const learnSkills = profile.learnSkills || [];

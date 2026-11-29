@@ -47,6 +47,7 @@ public class AuthService {
         student.setCreditBalance(5);
 
         Student saved = studentRepository.save(student);
+        saved.setPasswordHash(null);
         String dummyToken = UUID.randomUUID().toString();
         return new AuthResponse(dummyToken, "Registration successful!", saved);
     }
@@ -63,6 +64,7 @@ public class AuthService {
             throw new BadRequestException("Your account has been deactivated. Please contact an administrator.");
         }
 
+        student.setPasswordHash(null);
         String dummyToken = UUID.randomUUID().toString();
         return new AuthResponse(dummyToken, "Login successful!", student);
     }

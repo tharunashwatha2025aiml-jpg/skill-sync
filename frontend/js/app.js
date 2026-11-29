@@ -1,8 +1,9 @@
+
 /* ====================================================================
    SkillSync — Main SPA Router, API Client & State Controller
    ==================================================================== */
 
-const API_BASE = window.SKILLSYNC_API_BASE || '/api';
+const API_BASE = 'https://skill-sync-production-7ca7fa4a.up.railway.app/api';
 
 const App = {
     init() {
@@ -20,7 +21,6 @@ const App = {
         const appView = document.getElementById('app-view');
         if (!appView) return;
 
-        // Update active nav links
         document.querySelectorAll('.nav-link').forEach(link => {
             const href = link.getAttribute('href');
             if (href === routePath) {
@@ -30,7 +30,6 @@ const App = {
             }
         });
 
-        // Hide mobile drawer on navigation
         const mobileMenu = document.getElementById('mobile-menu');
         if (mobileMenu) mobileMenu.classList.add('hidden');
 
@@ -66,48 +65,65 @@ const App = {
         }
     },
 
-    // API Client with strict Auth Handling & Fallback for read-only catalog
+    // API Client
     async fetchApi(endpoint, options = {}) {
         let res;
+
         try {
+            const token = localStorage.getItem('skillsync_token');
+
             res = await fetch(`${API_BASE}${endpoint}`, {
-                headers: { 'Content-Type': 'application/json', ...options.headers },
-                ...options
+                ...options,
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+                    ...options.headers
+                }
             });
         } catch (err) {
-            // Network failure or backend unreachable
             if (endpoint.startsWith('/auth/')) {
-                throw new Error('Cannot connect to SkillSync backend server. Please verify the Spring Boot application is running on port 8080.');
+                throw new Error(
+                    'Cannot connect to SkillSync backend. Please check the Railway server and CORS configuration.'
+                );
             }
+
             return this.getFallbackData(endpoint, options);
         }
 
         if (res.ok) {
             if (res.status === 204) return null;
+
             const contentType = res.headers.get('content-type');
+
             if (contentType && contentType.includes('application/json')) {
                 return await res.json();
             }
+
             return null;
         }
 
-        // Handle error responses from backend (400, 401, 404, 500)
         if (endpoint.startsWith('/auth/')) {
             let errorMsg = 'Authentication request failed.';
+
             try {
                 const contentType = res.headers.get('content-type');
+
                 if (contentType && contentType.includes('application/json')) {
                     const errData = await res.json();
                     errorMsg = errData.message || errData.error || errorMsg;
                 } else {
                     const text = await res.text();
+
                     if (text && !text.includes('<!DOCTYPE')) {
                         errorMsg = text;
                     } else if (text.includes('<!DOCTYPE')) {
-                        errorMsg = 'Backend API endpoint not found. On Netlify, the Spring Boot backend must be deployed or connected via API proxy.';
+                        errorMsg = 'The backend API endpoint was not found.';
                     }
                 }
-            } catch (e) {}
+            } catch (e) {
+                console.error('Could not read authentication error:', e);
+            }
+
             throw new Error(errorMsg);
         }
 
@@ -118,33 +134,78 @@ const App = {
         const method = options.method || 'GET';
         const data = window.SKILLSYNC_DATA;
 
-        if (endpoint.startsWith('/skills/categories')) return ['Programming and Software Development', 'Graphic Design and UI/UX', 'Data Science and Artificial Intelligence', 'Web Development', 'Communication and Public Speaking', 'Business and Entrepreneurship'];
-        if (endpoint.startsWith('/skills')) return data.skills;
+        if (!data) return {};
 
-        if (endpoint.startsWith('/students/search') || endpoint === '/students') return data.students;
-        if (endpoint.startsWith('/students/') && endpoint.endsWith('/matches')) {
-            const id = parseInt(endpoint.split('/')[2]);
+        if (endpoint.startsWith('/skills/categories')) {
             return [
-                { teacherProfile: data.students[1], matchReasons: ['Offers Figma & UI/UX Design (Advanced)', 'Availability matches on Tuesday'], score: 75.0 },
-                { teacherProfile: data.students[2], matchReasons: ['Offers Python Development (Advanced)', 'Teacher rating: 4.8 ★'], score: 70.0 }
+                'Programming and Software Development',
+                'Graphic Design and UI/UX',
+                'Data Science and Artificial Intelligence',
+                'Web Development',
+                'Communication and Public Speaking',
+                'Business and Entrepreneurship'
             ];
         }
-        if (endpoint.startsWith('/students/')) {
-            const id = parseInt(endpoint.split('/')[2]);
-            // Return specific student if found, or null. NEVER default to students[0]
-            return data.students.find(s => s.studentId === id) || null;
+
+        if (endpoint.startsWith('/skills')) return data.skills || [];
+
+        if (endpoint.startsWith('/students/search') || endpoint === '/students') {
+            return data.students || [];
         }
 
-        if (endpoint.startsWith('/sessions/incoming')) return data.sessions.filter(s => s.status === 'PENDING');
+        if (endpoint.startsWith('/students/') && endpoint.endsWith('/matches')) {
+            return [
+                {
+                    teacherProfile: data.students[1],
+                    matchReasons: [
+                        'Offers Figma & UI/UX Design (Advanced)',
+                        'Availability matches on Tuesday'
+                    ],
+                    score: 75.0
+                },
+                {
+                    teacherProfile: data.students[2],
+                    matchReasons: [
+                        'Offers Python Development (Advanced)',
+                        'Teacher rating: 4.8 ★'
+                    ],
+                    score: 70.0
+                }
+            ];
+        }
+
+        if (endpoint.startsWith('/students/')) {
+            const id = parseInt(endpoint.split('/')[2]);
+
+            return (data.students || []).find(
+                s => s.studentId === id
+            ) || null;
+        }
+
+        if (endpoint.startsWith('/sessions/incoming')) {
+            return (data.sessions || []).filter(s => s.status === 'PENDING');
+        }
+
         if (endpoint.startsWith('/sessions/outgoing')) return [];
-        if (endpoint.startsWith('/sessions/upcoming')) return data.sessions.filter(s => s.status === 'ACCEPTED');
-        if (endpoint.startsWith('/sessions/completed')) return data.sessions.filter(s => s.status === 'COMPLETED');
+
+        if (endpoint.startsWith('/sessions/upcoming')) {
+            return (data.sessions || []).filter(s => s.status === 'ACCEPTED');
+        }
+
+        if (endpoint.startsWith('/sessions/completed')) {
+            return (data.sessions || []).filter(s => s.status === 'COMPLETED');
+        }
+
         if (endpoint.startsWith('/sessions/request') && method === 'POST') {
             const req = JSON.parse(options.body);
-            const teacher = data.students.find(s => s.studentId === req.teacherId) || null;
+            const teacher = (data.students || []).find(
+                s => s.studentId === req.teacherId
+            ) || null;
+
             const currentUser = Auth.getCurrentUser();
+
             const newSession = {
-                sessionId: data.sessions.length + 10,
+                sessionId: (data.sessions || []).length + 10,
                 learnerId: currentUser ? currentUser.studentId : 1,
                 teacherId: req.teacherId,
                 skillId: req.skillId,
@@ -158,16 +219,21 @@ const App = {
                 learningObjective: req.learningObjective,
                 status: 'PENDING'
             };
+
             data.sessions.push(newSession);
             return newSession;
         }
 
-        if (endpoint.startsWith('/feedback/student/')) return data.feedback;
+        if (endpoint.startsWith('/feedback/student/')) {
+            return data.feedback || [];
+        }
+
         if (endpoint.startsWith('/feedback/submit') && method === 'POST') {
             const req = JSON.parse(options.body);
             const currentUser = Auth.getCurrentUser();
+
             const newFb = {
-                feedbackId: data.feedback.length + 1,
+                feedbackId: (data.feedback || []).length + 1,
                 sessionId: req.sessionId,
                 reviewerId: currentUser ? currentUser.studentId : 1,
                 teacherId: 2,
@@ -176,17 +242,28 @@ const App = {
                 outcomeSummary: req.outcomeSummary,
                 reviewerName: currentUser ? currentUser.fullName : 'Student'
             };
+
             data.feedback.push(newFb);
             return newFb;
         }
 
-        if (endpoint.startsWith('/admin/stats')) return { totalStudents: data.students.length, activeStudents: data.students.length, totalSkills: data.skills.length, totalSessions: data.sessions.length };
-        if (endpoint.startsWith('/admin/students')) return data.students;
+        if (endpoint.startsWith('/admin/stats')) {
+            return {
+                totalStudents: (data.students || []).length,
+                activeStudents: (data.students || []).length,
+                totalSkills: (data.skills || []).length,
+                totalSessions: (data.sessions || []).length
+            };
+        }
+
+        if (endpoint.startsWith('/admin/students')) {
+            return data.students || [];
+        }
 
         return {};
     },
 
-    // Auth & Page Handlers
+    // Login Form
     renderLoginForm() {
         return `
             <div class="py-16 bg-slate-50 min-h-[80vh] flex items-center justify-center">
@@ -204,6 +281,7 @@ const App = {
                             <label class="form-label">College Email</label>
                             <input type="email" id="login-email" class="form-input" placeholder="alex.chen@skillsync.edu" required>
                         </div>
+
                         <div class="form-group">
                             <label class="form-label">Password</label>
                             <div class="relative">
@@ -213,6 +291,7 @@ const App = {
                                 </button>
                             </div>
                         </div>
+
                         <button type="submit" class="btn btn-primary w-full py-3">Log In</button>
                     </form>
 
@@ -224,6 +303,7 @@ const App = {
         `;
     },
 
+    // Registration Form
     renderRegisterForm() {
         return `
             <div class="py-16 bg-slate-50 min-h-[85vh] flex items-center justify-center">
@@ -241,6 +321,7 @@ const App = {
                             <label class="form-label">Full Name</label>
                             <input type="text" id="reg-fullname" class="form-input" placeholder="e.g. John Doe" required>
                         </div>
+
                         <div class="grid grid-cols-2 gap-3">
                             <div class="form-group">
                                 <label class="form-label">College Email</label>
@@ -251,6 +332,7 @@ const App = {
                                 <input type="text" id="reg-no" class="form-input" placeholder="REG2026099" required>
                             </div>
                         </div>
+
                         <div class="grid grid-cols-2 gap-3">
                             <div class="form-group">
                                 <label class="form-label">Department</label>
@@ -266,6 +348,7 @@ const App = {
                                 </select>
                             </div>
                         </div>
+
                         <div class="grid grid-cols-2 gap-3">
                             <div class="form-group">
                                 <label class="form-label">Password</label>
@@ -276,10 +359,12 @@ const App = {
                                 <input type="password" id="reg-confirm" class="form-input" required minlength="6">
                             </div>
                         </div>
+
                         <div class="flex items-center gap-2 text-xs text-slate-600">
                             <input type="checkbox" id="reg-terms" required class="rounded">
                             <label for="reg-terms">I agree to SkillSync honor code & peer learning guidelines.</label>
                         </div>
+
                         <button type="submit" class="btn btn-primary w-full py-3">Create Student Account</button>
                     </form>
                 </div>
@@ -287,8 +372,10 @@ const App = {
         `;
     },
 
+    // Login Handler
     async handleLogin(e) {
         e.preventDefault();
+
         const email = document.getElementById('login-email').value.trim();
         const password = document.getElementById('login-password').value;
 
@@ -307,20 +394,27 @@ const App = {
                 throw new Error('Invalid email or password.');
             }
 
-            // Save authenticated user profile (safe data, NO passwords)
             Auth.setCurrentUser(res.student);
+
             if (res.token) {
                 localStorage.setItem('skillsync_token', res.token);
             }
+
             Components.showToast(`Welcome back, ${res.student.fullName}!`, 'success');
             window.location.hash = '#dashboard';
+
         } catch (err) {
-            Components.showToast(err.message || 'Login failed. Please check your credentials.', 'error');
+            Components.showToast(
+                err.message || 'Login failed. Please check your credentials.',
+                'error'
+            );
         }
     },
 
+    // Registration Handler
     async handleRegister(e) {
         e.preventDefault();
+
         const fullName = document.getElementById('reg-fullname').value.trim();
         const email = document.getElementById('reg-email').value.trim();
         const registrationNumber = document.getElementById('reg-no').value.trim();
@@ -339,7 +433,14 @@ const App = {
             return;
         }
 
-        const payload = { fullName, email, registrationNumber, department, academicYear, password };
+        const payload = {
+            fullName,
+            email,
+            registrationNumber,
+            department,
+            academicYear,
+            password
+        };
 
         try {
             const res = await this.fetchApi('/auth/register', {
@@ -351,21 +452,33 @@ const App = {
                 throw new Error('Registration failed: Invalid response from server.');
             }
 
-            // Use the real student returned by the database
             Auth.setCurrentUser(res.student);
+
             if (res.token) {
                 localStorage.setItem('skillsync_token', res.token);
             }
-            Components.showToast(`Registration successful! Welcome to SkillSync, ${res.student.fullName}!`, 'success');
+
+            Components.showToast(
+                `Registration successful! Welcome to SkillSync, ${res.student.fullName}!`,
+                'success'
+            );
+
             window.location.hash = '#onboarding';
+
         } catch (err) {
-            Components.showToast(err.message || 'Registration failed. Please check your inputs.', 'error');
+            Components.showToast(
+                err.message || 'Registration failed. Please check your inputs.',
+                'error'
+            );
         }
     },
 
     togglePassword(id) {
         const input = document.getElementById(id);
-        if (input) input.type = input.type === 'password' ? 'text' : 'password';
+
+        if (input) {
+            input.type = input.type === 'password' ? 'text' : 'password';
+        }
     },
 
     // Session Modal Control
@@ -373,12 +486,19 @@ const App = {
         if (!Auth.requireAuth()) return;
 
         const user = Auth.getCurrentUser();
+
         if (user.studentId === teacherId) {
             Components.showToast('You cannot request a session with yourself.', 'error');
             return;
         }
 
         const teacher = await this.getStudentProfile(teacherId);
+
+        if (!teacher) {
+            Components.showToast('Student profile could not be loaded.', 'error');
+            return;
+        }
+
         const teachSkills = teacher.teachSkills || [];
 
         Components.openModal(
@@ -391,16 +511,19 @@ const App = {
                             ${teachSkills.map(s => `<option value="${s.skillId}">${s.skillName} (${s.proficiencyLevel})</option>`).join('')}
                         </select>
                     </div>
+
                     <div class="grid grid-cols-2 gap-3">
                         <div class="form-group">
                             <label class="form-label">Session Date</label>
                             <input type="date" id="request-date" value="${new Date(Date.now() + 86400000).toISOString().split('T')[0]}" class="form-input" required>
                         </div>
+
                         <div class="form-group">
                             <label class="form-label">Start Time</label>
                             <input type="time" id="request-time" value="14:00" class="form-input" required>
                         </div>
                     </div>
+
                     <div class="grid grid-cols-2 gap-3">
                         <div class="form-group">
                             <label class="form-label">Duration (Minutes)</label>
@@ -410,6 +533,7 @@ const App = {
                                 <option value="90">90 Minutes</option>
                             </select>
                         </div>
+
                         <div class="form-group">
                             <label class="form-label">Preferred Format</label>
                             <select id="request-format" class="form-select">
@@ -418,6 +542,7 @@ const App = {
                             </select>
                         </div>
                     </div>
+
                     <div class="form-group">
                         <label class="form-label">Learning Objective / Message to Teacher</label>
                         <textarea id="request-objective" rows="3" class="form-textarea" placeholder="Describe what specific topic or assignment you need help with..." required></textarea>
@@ -433,6 +558,7 @@ const App = {
 
     async submitSessionRequest(teacherId) {
         const user = Auth.getCurrentUser();
+
         const skillId = parseInt(document.getElementById('request-skill').value);
         const sessionDate = document.getElementById('request-date').value;
         const startTime = document.getElementById('request-time').value;
@@ -445,7 +571,16 @@ const App = {
             return;
         }
 
-        const payload = { teacherId, skillId, sessionDate, startTime, durationMinutes, format, learningObjective };
+        const payload = {
+            teacherId,
+            skillId,
+            sessionDate,
+            startTime,
+            durationMinutes,
+            format,
+            learningObjective
+        };
+
         await this.fetchApi(`/sessions/request?learnerId=${user.studentId}`, {
             method: 'POST',
             body: JSON.stringify(payload)
@@ -457,39 +592,119 @@ const App = {
     },
 
     // Delegated API Calls
-    getSkills() { return this.fetchApi('/skills'); },
-    getCategories() { return this.fetchApi('/skills/categories'); },
-    getStudents() { return this.fetchApi('/students'); },
+    getSkills() {
+        return this.fetchApi('/skills');
+    },
+
+    getCategories() {
+        return this.fetchApi('/skills/categories');
+    },
+
+    getStudents() {
+        return this.fetchApi('/students');
+    },
+
     async getStudentProfile(id) {
         if (!id) return null;
+
         try {
             const res = await this.fetchApi(`/students/${id}`);
+
             if (res && res.studentId) {
                 return res;
             }
-        } catch (e) {}
+        } catch (e) {
+            console.error('Could not load student profile:', e);
+        }
 
         const current = Auth.getCurrentUser();
+
         if (current && current.studentId === id) {
             return current;
         }
+
         return null;
     },
-    getMatchesForStudent(id) { return this.fetchApi(`/students/${id}/matches`); },
-    updateProfile(id, data) { return this.fetchApi(`/students/${id}`, { method: 'PUT', body: JSON.stringify(data) }); },
-    addStudentSkill(id, data) { return this.fetchApi(`/students/${id}/skills`, { method: 'POST', body: JSON.stringify(data) }); },
-    updateAvailability(id, slots) { return this.fetchApi(`/students/${id}/availability`, { method: 'PUT', body: JSON.stringify(slots) }); },
-    getIncomingRequests(id) { return this.fetchApi(`/sessions/incoming?teacherId=${id}`); },
-    getOutgoingRequests(id) { return this.fetchApi(`/sessions/outgoing?learnerId=${id}`); },
-    getUpcomingSessions(id) { return this.fetchApi(`/sessions/upcoming?studentId=${id}`); },
-    getCompletedSessions(id) { return this.fetchApi(`/sessions/completed?studentId=${id}`); },
-    updateSessionStatus(sessionId, studentId, status) { return this.fetchApi(`/sessions/${sessionId}/status?studentId=${studentId}&status=${status}`, { method: 'PATCH' }); },
-    submitFeedback(reviewerId, dto) { return this.fetchApi(`/feedback/submit?reviewerId=${reviewerId}`, { method: 'POST', body: JSON.stringify(dto) }); },
-    getTeacherFeedback(id) { return this.fetchApi(`/feedback/student/${id}`); },
-    getPlatformStats() { return this.fetchApi('/admin/stats'); },
-    getAdminStudents() { return this.fetchApi('/admin/students'); },
-    updateStudentStatus(id, status) { return this.fetchApi(`/admin/students/${id}/status?status=${status}`, { method: 'PATCH' }); },
-    createSkill(dto) { return this.fetchApi('/admin/skills', { method: 'POST', body: JSON.stringify(dto) }); }
+
+    getMatchesForStudent(id) {
+        return this.fetchApi(`/students/${id}/matches`);
+    },
+
+    updateProfile(id, data) {
+        return this.fetchApi(`/students/${id}`, {
+            method: 'PUT',
+            body: JSON.stringify(data)
+        });
+    },
+
+    addStudentSkill(id, data) {
+        return this.fetchApi(`/students/${id}/skills`, {
+            method: 'POST',
+            body: JSON.stringify(data)
+        });
+    },
+
+    updateAvailability(id, slots) {
+        return this.fetchApi(`/students/${id}/availability`, {
+            method: 'PUT',
+            body: JSON.stringify(slots)
+        });
+    },
+
+    getIncomingRequests(id) {
+        return this.fetchApi(`/sessions/incoming?teacherId=${id}`);
+    },
+
+    getOutgoingRequests(id) {
+        return this.fetchApi(`/sessions/outgoing?learnerId=${id}`);
+    },
+
+    getUpcomingSessions(id) {
+        return this.fetchApi(`/sessions/upcoming?studentId=${id}`);
+    },
+
+    getCompletedSessions(id) {
+        return this.fetchApi(`/sessions/completed?studentId=${id}`);
+    },
+
+    updateSessionStatus(sessionId, studentId, status) {
+        return this.fetchApi(
+            `/sessions/${sessionId}/status?studentId=${studentId}&status=${status}`,
+            { method: 'PATCH' }
+        );
+    },
+
+    submitFeedback(reviewerId, dto) {
+        return this.fetchApi(`/feedback/submit?reviewerId=${reviewerId}`, {
+            method: 'POST',
+            body: JSON.stringify(dto)
+        });
+    },
+
+    getTeacherFeedback(id) {
+        return this.fetchApi(`/feedback/student/${id}`);
+    },
+
+    getPlatformStats() {
+        return this.fetchApi('/admin/stats');
+    },
+
+    getAdminStudents() {
+        return this.fetchApi('/admin/students');
+    },
+
+    updateStudentStatus(id, status) {
+        return this.fetchApi(`/admin/students/${id}/status?status=${status}`, {
+            method: 'PATCH'
+        });
+    },
+
+    createSkill(dto) {
+        return this.fetchApi('/admin/skills', {
+            method: 'POST',
+            body: JSON.stringify(dto)
+        });
+    }
 };
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -498,6 +713,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Mobile menu toggle
     const btn = document.getElementById('mobile-menu-btn');
     const menu = document.getElementById('mobile-menu');
+
     if (btn && menu) {
         btn.onclick = () => menu.classList.toggle('hidden');
     }

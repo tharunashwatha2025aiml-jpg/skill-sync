@@ -26,7 +26,6 @@ public class StudentRepository {
     }
 
     private final RowMapper<Student> studentRowMapper = (rs, rowNum) -> {
-
         Student s = new Student();
 
         s.setStudentId(rs.getInt("student_id"));
@@ -55,9 +54,7 @@ public class StudentRepository {
         return s;
     };
 
-    // Find student by ID
     public Optional<Student> findById(Integer id) {
-
         String sql = "SELECT * FROM students WHERE student_id = ?";
 
         List<Student> results = jdbcTemplate.query(
@@ -67,9 +64,7 @@ public class StudentRepository {
         return results.stream().findFirst();
     }
 
-    // Find student by email
     public Optional<Student> findByEmail(String email) {
-
         String sql = "SELECT * FROM students WHERE email = ?";
 
         List<Student> results = jdbcTemplate.query(
@@ -79,9 +74,7 @@ public class StudentRepository {
         return results.stream().findFirst();
     }
 
-    // Find student by registration number
     public Optional<Student> findByRegistrationNumber(String regNo) {
-
         String sql =
                 "SELECT * FROM students WHERE registration_number = ?";
 
@@ -92,10 +85,8 @@ public class StudentRepository {
         return results.stream().findFirst();
     }
 
-    // Save a new student or update an existing student
     public Student save(Student student) {
 
-        // INSERT new student
         if (student.getStudentId() == null) {
 
             String sql =
@@ -107,11 +98,9 @@ public class StudentRepository {
 
             KeyHolder keyHolder = new GeneratedKeyHolder();
 
-            // Generate a different, consistent avatar for each email
             String avatarUrl = student.getAvatarUrl();
 
             if (avatarUrl == null || avatarUrl.trim().isEmpty()) {
-
                 String seed = URLEncoder.encode(
                         student.getEmail(),
                         StandardCharsets.UTF_8
@@ -122,7 +111,8 @@ public class StudentRepository {
                         + seed;
             }
 
-            student.setAvatarUrl(avatarUrl);
+            final String finalAvatarUrl = avatarUrl;
+            student.setAvatarUrl(finalAvatarUrl);
 
             jdbcTemplate.update(connection -> {
 
@@ -137,7 +127,7 @@ public class StudentRepository {
                 ps.setString(4, student.getDepartment());
                 ps.setString(5, student.getAcademicYear());
                 ps.setString(6, student.getBio());
-                ps.setString(7, avatarUrl);
+                ps.setString(7, finalAvatarUrl);
                 ps.setString(8, student.getPasswordHash());
 
                 ps.setString(
@@ -162,53 +152,42 @@ public class StudentRepository {
                 );
 
                 return ps;
-
             }, keyHolder);
 
             if (keyHolder.getKey() != null) {
-                student.setStudentId(
-                        keyHolder.getKey().intValue()
-                );
+                student.setStudentId(keyHolder.getKey().intValue());
             }
 
             return findById(student.getStudentId()).orElse(student);
         }
 
-        // UPDATE existing student without overwriting missing fields
-        else {
+        String sql =
+                "UPDATE students SET " +
+                "full_name = COALESCE(?, full_name), " +
+                "department = COALESCE(?, department), " +
+                "academic_year = COALESCE(?, academic_year), " +
+                "bio = COALESCE(?, bio), " +
+                "avatar_url = COALESCE(?, avatar_url), " +
+                "account_status = COALESCE(?, account_status), " +
+                "credit_balance = COALESCE(?, credit_balance) " +
+                "WHERE student_id = ?";
 
-            String sql =
-                    "UPDATE students SET " +
-                    "full_name = COALESCE(?, full_name), " +
-                    "department = COALESCE(?, department), " +
-                    "academic_year = COALESCE(?, academic_year), " +
-                    "bio = COALESCE(?, bio), " +
-                    "avatar_url = COALESCE(?, avatar_url), " +
-                    "account_status = COALESCE(?, account_status), " +
-                    "credit_balance = COALESCE(?, credit_balance) " +
-                    "WHERE student_id = ?";
+        jdbcTemplate.update(
+                sql,
+                student.getFullName(),
+                student.getDepartment(),
+                student.getAcademicYear(),
+                student.getBio(),
+                student.getAvatarUrl(),
+                student.getAccountStatus(),
+                student.getCreditBalance(),
+                student.getStudentId()
+        );
 
-            jdbcTemplate.update(
-                    sql,
-                    student.getFullName(),
-                    student.getDepartment(),
-                    student.getAcademicYear(),
-                    student.getBio(),
-                    student.getAvatarUrl(),
-                    student.getAccountStatus(),
-                    student.getCreditBalance(),
-                    student.getStudentId()
-            );
-
-            return findById(student.getStudentId()).orElse(student);
-        }
+        return findById(student.getStudentId()).orElse(student);
     }
 
-    // Update password
-    public void updatePassword(
-            Integer studentId,
-            String passwordHash) {
-
+    public void updatePassword(Integer studentId, String passwordHash) {
         String sql =
                 "UPDATE students SET password_hash = ? " +
                 "WHERE student_id = ?";
@@ -216,18 +195,14 @@ public class StudentRepository {
         jdbcTemplate.update(sql, passwordHash, studentId);
     }
 
-    // Get all students
     public List<Student> findAll() {
-
         String sql =
                 "SELECT * FROM students ORDER BY student_id DESC";
 
         return jdbcTemplate.query(sql, studentRowMapper);
     }
 
-    // Search students by name or department
     public List<Student> searchByNameOrDept(String query) {
-
         String sql =
                 "SELECT * FROM students " +
                 "WHERE LOWER(full_name) LIKE ? " +
